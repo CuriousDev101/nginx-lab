@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nginx Request Map</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #000;
+      --sidebar: #0a0a0c;
+      --paper: #0a0a0c;
+      --surface: #121215;
+      --ink: #fafafa;
+      --muted: #a1a1aa;
+      --border: #222226;
+      --green: #22c55e;
+      --green-soft: #04130a;
+      --bad: #f16d6d;
+      --code-bg: #0a0a0c;
+      --code-ink: #22c55e;
+      --shadow: 0 8px 30px #00000040;
+      --mono: ui-monospace, Menlo, Consolas, monospace;
+    }
+
+    [data-theme="light"] {
+      color-scheme: light;
+      --bg: #fafafa;
+      --sidebar: #fff;
+      --paper: #fff;
+      --surface: #f4f4f5;
+      --ink: #09090b;
+      --muted: #52525b;
+      --border: #e4e4e7;
+      --green: #00752d;
+      --green-soft: #e8f5ec;
+      --bad: #b3261e;
+      --code-bg: #f4f4f5;
+      --code-ink: #00752d;
+      --shadow: 0 8px 30px #0000000c;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: 250px minmax(0, 1fr);
+      background: var(--bg);
+      color: var(--ink);
+      font: 15px/1.5 system-ui, sans-serif;
+      transition: grid-template-columns .3s cubic-bezier(.4, 0, .2, 1), background .2s, color .2s;
+    }
+
+    body.sidebar-hidden {
+      grid-template-columns: 0px minmax(0, 1fr);
+    }
+
+    button {
+      font: inherit;
+      cursor: pointer;
+    }
+
+    /* Sidebar */
+
+    aside {
+      background: var(--sidebar);
+      color: var(--ink);
+      padding: 24px 16px;
+      width: 250px;
+      min-height: 100vh;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      overflow-x: hidden;
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--border);
+      transition: transform .3s cubic-bezier(.4, 0, .2, 1), opacity .2s ease, border-color .2s;
+      z-index: 40;
+    }
+
+    body.sidebar-hidden aside {
+      transform: translateX(-100%);
+      opacity: 0;
+      pointer-events: none;
+      border-right-color: transparent;
+    }
+
+    /* Slide toggle switch (sidebar on/off) */
+    .menu-toggle {
+      position: relative;
+      width: 56px;
+      height: 30px;
+      flex: 0 0 auto;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 0;
+      transition: background .25s, border-color .25s;
+    }
+
+    .menu-toggle .knob {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--muted);
+      color: var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      transition: transform .3s cubic-bezier(.4, 0, .2, 1), background .25s, color .25s;
+    }
+
+    .menu-toggle.active {
+      background: var(--green);
+      border-color: var(--green);
+    }
+
+    .menu-toggle.active .knob {
+      transform: translateX(26px);
+      background: #04130a;
+      color: var(--green);
+    }
+
+    [data-theme="light"] .menu-toggle.active .knob {
+      background: #fff;
+      color: var(--green);
+    }
+
+    /* Overlay behind the open sidebar on small screens */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: #00000080;
+      z-index: 30;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .25s ease;
+    }
+
+    .overlay.show {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    nav {
+      flex: 1;
+    }
+
+    .brand {
+      padding: 0 10px 24px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 20px;
+      white-space: nowrap;
+    }
+
+    .brand h1 {
+      font-size: 18px;
+      margin: 0;
+    }
+
+    .brand p {
+      color: var(--muted);
+      font-size: 12px;
+      margin: 5px 0 0;
+    }
+
+    .menu-label {
+      padding: 0 10px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      white-space: nowrap;
+    }
+
+    nav button {
+      display: block;
+      width: 100%;
+      text-align: left;
+      color: var(--ink);
+      background: none;
+      border: 0;
+      border-left: 3px solid transparent;
+      padding: 10px;
+      margin: 4px 0;
+      border-radius: 0 6px 6px 0;
+      white-space: nowrap;
+    }
+
+    nav button:hover {
+      background: var(--surface);
+    }
+
+    nav button.on {
+      border-color: var(--green);
+      background: var(--surface);
+      color: var(--ink);
+      font-weight: 700;
+    }
+
+    /* Main */
+
+    main {
+      padding: 32px;
+      width: 100%;
+      max-width: 1150px;
+      margin: 0 auto;
+      min-width: 0;
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .topbar h2 {
+      margin: 0;
+      font-size: 22px;
+    }
+
+    .topbar p {
+      margin: 3px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 24px;
+    }
+
+    .theme-btn {
+      background: var(--paper);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      padding: 8px 13px;
+      border-radius: 8px;
+    }
+
+    /* Request map */
+
+    #map {
+      display: grid;
+      grid-template-columns: 1fr 40px 1fr 40px 1fr;
+      align-items: center;
+      text-align: center;
+      margin-bottom: 30px;
+      gap: 5px;
+    }
+
+    .node {
+      background: var(--paper);
+      border: 2px solid var(--border);
+      border-radius: 6px;
+      padding: 13px 8px;
+      font-weight: 700;
+      font-size: 13px;
+      transition: .2s;
+    }
+
+    .node small {
+      display: block;
+      font-weight: 400;
+      margin-top: 3px;
+    }
+
+    .node.lit {
+      background: var(--green);
+      border-color: var(--green);
+      color: white;
+    }
+
+    .node.lit small {
+      color: white;
+    }
+
+    .node.stop {
+      background: var(--bad);
+      border-color: var(--bad);
+      color: white;
+    }
+
+    .wire {
+      border-top: 3px dashed var(--border);
+    }
+
+    .wire.lit {
+      border-color: var(--green);
+      border-top-style: solid;
+    }
+
+    #servers {
+      display: grid;
+      gap: 7px;
+    }
+
+    /* Experiment */
+
+    .panel {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 22px;
+      box-shadow: var(--shadow);
+      margin-bottom: 22px;
+    }
+
+    #title {
+      margin: 0;
+      font-size: 21px;
+    }
+
+    #about {
+      color: var(--muted);
+      margin: 5px 0 18px;
+    }
+
+    .section-label {
+      color: var(--muted);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      font-weight: 700;
+      margin-bottom: 7px;
+    }
+
+    pre {
+      font: 13px/1.6 var(--mono);
+      background: var(--code-bg);
+      color: var(--code-ink);
+      border-radius: 8px;
+      padding: 15px;
+      overflow: auto;
+      margin: 0 0 18px;
+    }
+
+    .actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .primary-btn {
+      background: var(--green);
+      color: white;
+      border: 0;
+      border-radius: 8px;
+      padding: 10px 20px;
+      font-weight: 700;
+    }
+
+    .secondary-btn {
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 15px;
+    }
+
+    button:disabled {
+      opacity: .5;
+      cursor: wait;
+    }
+
+    /* Logs */
+
+    .logs-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .logs-header h3 {
+      margin: 0;
+      font-size: 17px;
+    }
+
+    #log-count {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    #log {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      gap: 8px;
+      max-height: 430px;
+      overflow-y: auto;
+    }
+
+    #log li {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--green);
+      border-radius: 4px;
+      padding: 12px;
+      min-width: 0;
+    }
+
+    #log li.bad {
+      border-left-color: var(--bad);
+    }
+
+    .log-meta {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+      font: 12px var(--mono);
+    }
+
+    .status {
+      background: var(--green-soft);
+      color: var(--green);
+      padding: 3px 7px;
+      border-radius: 5px;
+      font-weight: 700;
+    }
+
+    .bad .status {
+      color: var(--bad);
+      background: #f16d6d18;
+    }
+
+    .method {
+      color: var(--muted);
+      font-weight: 700;
+    }
+
+    .duration {
+      color: var(--muted);
+      margin-left: auto;
+    }
+
+    .log-url {
+      display: block;
+      color: var(--green);
+      font: 12px/1.6 var(--mono);
+      overflow-wrap: anywhere;
+      margin-bottom: 7px;
+    }
+
+    .log-response {
+      color: var(--ink);
+      font-size: 13px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .empty {
+      text-align: center;
+      padding: 30px;
+      color: var(--muted);
+      background: var(--paper);
+      border: 1px dashed var(--border);
+      border-radius: 8px;
+    }
+
+    @media (max-width: 850px) {
+      body,
+      body.sidebar-hidden {
+        grid-template-columns: 1fr;
+      }
+
+      /* Sidebar becomes a slide-in drawer */
+      aside {
+        position: fixed;
+        left: 0;
+        top: 0;
+        height: 100vh;
+        width: 270px;
+        min-height: 100vh;
+        padding: 16px;
+        box-shadow: var(--shadow);
+        opacity: 1;
+        pointer-events: auto;
+        border-right-color: var(--border);
+      }
+
+      body.sidebar-hidden aside {
+        transform: translateX(-105%);
+        box-shadow: none;
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .brand {
+        padding-bottom: 12px;
+        margin-bottom: 12px;
+      }
+
+      nav {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 3px;
+      }
+
+      nav button {
+        font-size: 13px;
+      }
+
+      main {
+        padding: 18px;
+      }
+
+      .topbar {
+        flex-wrap: wrap;
+      }
+    }
+
+    @media (max-width: 550px) {
+      .topbar h2 {
+        font-size: 18px;
+      }
+
+      .toolbar {
+        width: 100%;
+      }
+
+      .toolbar .menu-toggle {
+        order: 2;
+      }
+
+      .toolbar .theme-btn {
+        order: 1;
+        flex: 1;
+        justify-content: center;
+      }
+
+      .toolbar button {
+        font-size: 13px;
+        padding: 9px 10px;
+      }
+
+      .panel {
+        padding: 15px;
+      }
+
+      pre {
+        font-size: 11px;
+        padding: 12px;
+      }
+
+      .primary-btn,
+      .secondary-btn {
+        width: 100%;
+      }
+
+      #map {
+        grid-template-columns: 1fr;
+        gap: 7px;
+      }
+
+      .wire {
+        width: 0;
+        height: 18px;
+        margin: auto;
+        border-top: 0;
+        border-left: 3px dashed var(--border);
+      }
+
+      .wire.lit {
+        border-left-style: solid;
+      }
+
+      .topbar {
+        align-items: flex-start;
+      }
+    }
+  </style>
+  <base target="_blank">
+</head>
+
+<body>
+
+  <!-- Sidebar -->
+  <aside id="sidebar">
+    <div class="brand">
+      <h1><i class="fa-solid fa-bolt"></i> Nginx Lab</h1>
+      <p>Reverse Proxy Experiments</p>
+    </div>
+
+    <div class="menu-label">Experiments</div>
+    <nav id="menu"></nav>
+  </aside>
+
+  <!-- Main -->
+  <main>
+
+
+    <div class="toolbar">
+      <button
+        type="button"
+        class="menu-toggle"
+        id="menu-toggle"
+        role="switch"
+        aria-label="Toggle sidebar"
+        aria-controls="sidebar"
+        aria-checked="true"
+        aria-expanded="true"
+      >
+        <span class="knob"><i class="fa-solid fa-bars"></i></span>
+      </button>
+      <button type="button" class="theme-btn" id="theme-toggle">
+        <i class="fa-solid fa-sun"></i> Light mode
+      </button>
+    </div>
+
+    <div class="topbar">
+      <div>
+        <h2>Nginx Request Map</h2>
+        <p>Understand how Nginx handles your HTTP requests.</p>
+      </div>
+    </div>
+
+    <!-- Overlay for slide-in sidebar on small screens -->
+    <div class="overlay" id="overlay" aria-hidden="true"></div>
+
+    <!-- Architecture -->
+    <section id="map">
+      <div class="node" id="browser">
+        Browser
+        <small>Client</small>
+      </div>
+
+      <div class="wire" id="w1"></div>
+
+      <div class="node" id="nginx">
+        Nginx
+        <small>:8444</small>
+      </div>
+
+      <div class="wire" id="w2"></div>
+
+      <div id="servers">
+        <div class="node" id="s4001">Node 4001</div>
+        <div class="node" id="s4002">Node 4002</div>
+        <div class="node" id="s4003">Node 4003</div>
+      </div>
+    </section>
+
+    <!-- Experiment details -->
+    <section class="panel">
+      <h2 id="title">Select an experiment</h2>
+      <p id="about"></p>
+
+      <div class="section-label">Nginx Configuration</div>
+      <pre id="rule"></pre>
+
+      <div class="actions">
+        <button type="button" class="primary-btn" id="run">
+          <i class="fa-solid fa-play"></i> Run experiment
+        </button>
+      </div>
+    </section>
+
+    <!-- Response logs -->
+    <section class="panel">
+      <div class="logs-header">
+        <div>
+          <h3>Response Logs</h3>
+          <span id="log-count">0 requests</span>
+        </div>
+
+        <button type="button" class="secondary-btn" id="clear">
+          Clear logs
+        </button>
+      </div>
+
+      <ol id="log">
+        <li class="empty">No requests yet. Run an experiment.</li>
+      </ol>
+    </section>
+
+  </main>
+
+  <script>
+    "use strict";
+
+    const $ = (id) => document.getElementById(id);
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const post = { method: "POST" };
+
+    let current;
+    let requestCount = 0;
+
+    // Theme
+    const themeButton = $("theme-toggle");
+
+    function setTheme(theme) {
+      document.documentElement.dataset.theme = theme;
+      themeButton.innerHTML =
+        theme === "dark"
+          ? '<i class="fa-solid fa-sun"></i> Light mode'
+          : '<i class="fa-solid fa-moon"></i> Dark mode';
+    }
+
+    setTheme("dark");
+
+    themeButton.onclick = () => {
+      const currentTheme = document.documentElement.dataset.theme;
+      setTheme(currentTheme === "dark" ? "light" : "dark");
+    };
+
+    // Sidebar slide toggle
+    const menuToggle = $("menu-toggle");
+    const overlay = $("overlay");
+    const knobIcon = menuToggle.querySelector(".knob i");
+    const mobileQuery = window.matchMedia("(max-width: 850px)");
+    let isMobile = mobileQuery.matches;
+
+    if (isMobile) {
+      document.body.classList.add("sidebar-hidden");
+    }
+
+    function syncToggleButton() {
+      const visible = !document.body.classList.contains("sidebar-hidden");
+
+      menuToggle.classList.toggle("active", visible);
+      knobIcon.className = visible ? "fa-solid fa-xmark" : "fa-solid fa-bars";
+
+      menuToggle.setAttribute("aria-checked", String(visible));
+      menuToggle.setAttribute("aria-expanded", String(visible));
+      overlay.classList.toggle("show", visible && isMobile);
+    }
+
+    menuToggle.onclick = () => {
+      document.body.classList.toggle("sidebar-hidden");
+      syncToggleButton();
+    };
+
+    overlay.onclick = () => {
+      document.body.classList.add("sidebar-hidden");
+      syncToggleButton();
+    };
+
+    function autoCloseSidebar() {
+      if (isMobile && !document.body.classList.contains("sidebar-hidden")) {
+        document.body.classList.add("sidebar-hidden");
+        syncToggleButton();
+      }
+    }
+
+    syncToggleButton();
+
+    // Logs
+    function updateLogCount() {
+      $("log-count").textContent =
+        `${requestCount} ${requestCount === 1 ? "request" : "requests"}`;
+    }
+
+    function clearLogs() {
+      $("log").innerHTML = "";
+      requestCount = 0;
+      updateLogCount();
+
+      const empty = document.createElement("li");
+      empty.className = "empty";
+      empty.textContent = "Logs cleared. Run an experiment to see requests.";
+      $("log").appendChild(empty);
+    }
+
+    function note(status, ms, method, url, message) {
+      const log = $("log");
+      log.querySelector(".empty")?.remove();
+
+      const li = document.createElement("li");
+      const failed = status === "ERR" || Number(status) >= 400;
+      li.className = failed ? "bad" : "";
+
+      const meta = document.createElement("div");
+      meta.className = "log-meta";
+
+      const statusBadge = document.createElement("span");
+      statusBadge.className = "status";
+      statusBadge.textContent = status;
+
+      const methodLabel = document.createElement("span");
+      methodLabel.className = "method";
+      methodLabel.textContent = method;
+
+      const duration = document.createElement("span");
+      duration.className = "duration";
+      duration.textContent = `${ms} ms`;
+
+      meta.append(statusBadge, methodLabel, duration);
+
+      const urlLabel = document.createElement("code");
+      urlLabel.className = "log-url";
+      urlLabel.textContent = url;
+
+      const response = document.createElement("div");
+      response.className = "log-response";
+      response.textContent = message;
+
+      li.append(meta, urlLabel, response);
+      log.prepend(li);
+
+      requestCount++;
+      updateLogCount();
+    }
+
+    $("clear").onclick = clearLogs;
+
+    // Request Map
+    function resetMap() {
+      document
+        .querySelectorAll(".lit, .stop")
+        .forEach((element) => element.classList.remove("lit", "stop"));
+    }
+
+    // HTTP Request
+    async function call(path, show, opt = {}) {
+      resetMap();
+
+      $("browser").classList.add("lit");
+      $("w1").classList.add("lit");
+
+      const method = (opt.method || "GET").toUpperCase();
+      const url = new URL(path, window.location.origin).href;
+      const start = performance.now();
+
+      try {
+        const response = await fetch(url, { cache: "no-store", ...opt });
+        const body = await response.text();
+        const ms = Math.round(performance.now() - start);
+
+        let data = null;
+        try {
+          data = JSON.parse(body);
+        } catch {
+          data = null;
+        }
+
+        const cached = response.headers.get("x-cache-status") === "HIT";
+        $("nginx").classList.add(response.ok ? "lit" : "stop");
+
+        const port = data && (data.server || data.stopped || data[0]?.server);
+        if (response.ok && port && !cached) {
+          $("w2").classList.add("lit");
+          $("s" + port)?.classList.add("lit");
+        }
+
+        let message;
+        if (response.ok) {
+          message = data ? show(data, response) : body || "Request successful";
+        } else {
+          const isHtml = /<[^>]+>/.test(body);
+          const clean = isHtml ? "" : body.trim();
+          message = clean
+            ? `${response.statusText || "Request failed"}: ${clean}`
+            : response.statusText || "Request failed";
+        }
+
+        note(response.status, ms, method, url, String(message));
+        await wait(350);
+        return { response, data };
+      } catch (error) {
+        const ms = Math.round(performance.now() - start);
+        $("nginx").classList.add("stop");
+        note("ERR", ms, method, url, error.message);
+        throw error;
+      }
+    }
+
+    // Experiments
+    const tests = [
+      [
+        "Load balancing",
+        "Six requests are distributed between three Node servers.",
+        `upstream backend {\n  server 127.0.0.1:4001;\n  server 127.0.0.1:4002;\n  server 127.0.0.1:4003;\n}`,
+        async () => {
+          for (let i = 0; i < 6; i++) {
+            await call("/api/who", (data) => "Answered by server " + data.server);
+          }
+        },
+      ],
+      [
+        "Failover",
+        "Stop one server, then run Load balancing again.",
+        `max_fails=1\nfail_timeout=10s`,
+        () => call("/api/stop", (data) => "Stopped server " + data.stopped, post),
+      ],
+      [
+        "Caching",
+        "Run twice. A cache HIT should not reach Node.",
+        `proxy_cache api_cache;\nproxy_cache_valid 200 10s;`,
+        () =>
+          call(
+            "/api/time",
+            (data, response) =>
+              `${response.headers.get("x-cache-status") || "MISS"} | ${data.time}`
+          ),
+      ],
+      [
+        "Rate limiting",
+        "Extra login requests should be rejected by Nginx with 429.",
+        `limit_req_zone $binary_remote_addr zone=login:10m rate=5r/m;\nlimit_req zone=login burst=2 nodelay;`,
+        async () => {
+          for (let i = 0; i < 6; i++) {
+            await call("/api/login", (data) => "Login allowed on server " + data.server, post);
+          }
+        },
+      ],
+      [
+        "Forwarded headers",
+        "Inspect the headers Nginx forwards to Node.",
+        `proxy_set_header X-Real-IP $remote_addr;\nproxy_set_header X-Forwarded-Proto $scheme;`,
+        () =>
+          call(
+            "/api/headers",
+            (data) =>
+              ["host", "x-real-ip", "x-forwarded-proto"]
+                .map((key) => `${key}: ${data.received[key] || "not set"}`)
+                .join("\n")
+          ),
+      ],
+      [
+        "Compression",
+        "Nginx compresses a large JSON response.",
+        `gzip on;\ngzip_types application/json;`,
+        async () => {
+          performance.clearResourceTimings();
+          await call(
+            "/api/big",
+            (data, response) =>
+              `Encoding: ${response.headers.get("content-encoding") || "none"}`
+          );
+
+          const entry = performance
+            .getEntriesByType("resource")
+            .findLast((item) => item.name.includes("/api/big"));
+
+          if (entry) {
+            note(
+              200,
+              0,
+              "INFO",
+              "Compression statistics",
+              `Original: ${entry.decodedBodySize} B\nTransferred: ${entry.encodedBodySize} B`
+            );
+          }
+        },
+      ],
+      [
+        "Upload limit",
+        "5 KB should pass. 50 KB should be rejected.",
+        `client_max_body_size 10k;`,
+        async () => {
+          for (const kb of [5, 50]) {
+            await call(
+              "/api/upload",
+              (data) => `${kb} KB sent | ${data.bytes} bytes received`,
+              { ...post, body: "x".repeat(kb * 1024) }
+            );
+          }
+        },
+      ],
+      [
+        "Timeout",
+        "Node takes 5 seconds, while Nginx waits only 3 seconds.",
+        `proxy_read_timeout 3s;`,
+        () => call("/api/slow", (data) => "Answered by server " + data.server),
+      ],
+    ];
+
+    // Menu
+    tests.forEach(([title, about, rule, run]) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = title;
+
+      button.onclick = () => {
+        current = run;
+        $("title").textContent = title;
+        $("about").textContent = about;
+        $("rule").textContent = rule;
+
+        for (const item of $("menu").children) {
+          item.classList.toggle("on", item === button);
+        }
+
+        autoCloseSidebar();
+      };
+
+      $("menu").appendChild(button);
+    });
+
+    // Run Experiment
+    $("run").onclick = async () => {
+      if (!current) return;
+
+      $("run").disabled = true;
+      $("run").textContent = "Running...";
+
+      try {
+        await current();
+      } catch (error) {
+        console.error("Experiment failed:", error);
+      } finally {
+        $("run").disabled = false;
+        $("run").innerHTML = '<i class="fa-solid fa-play"></i> Run experiment';
+      }
+    };
+
+    // Sync layout state only when crossing the 850px breakpoint.
+    mobileQuery.addEventListener("change", (event) => {
+      isMobile = event.matches;
+      if (!isMobile) {
+        document.body.classList.remove("sidebar-hidden");
+      } else {
+        document.body.classList.add("sidebar-hidden");
+      }
+      syncToggleButton();
+    });
+
+    // Initialize
+    $("menu").firstElementChild.click();
+    updateLogCount();
+  </script>
+
+</body>
+</html>
